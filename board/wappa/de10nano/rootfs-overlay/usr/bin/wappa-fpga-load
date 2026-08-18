@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+
+CONFIGFS=/sys/kernel/config
+OVERLAYS="$CONFIGFS/device-tree/overlays"
+OVERLAY_DIR="$OVERLAYS/wappa_fpga"
+DTBO=/lib/firmware/wappa_fpga.dtbo
+RBF_SLOT=/lib/firmware/wappa_fpga.rbf
+
+if [ "$#" -ne 1 ]; then
+	echo "usage: wappa-fpga-load <file.rbf>" >&2
+	exit 1
+fi
+
+RBF="$1"
+
+[ -f "$RBF" ] || {
+	echo "error: RBF not found: $RBF" >&2
+	exit 1
+}
+
+[ -f "$DTBO" ] || {
+	echo "error: DTBO not found: $DTBO" >&2
+	exit 1
+}
+
+if ! grep -q " $CONFIGFS configfs " /proc/mounts; then
+	mount -t configfs configfs "$CONFIGFS"
+fi
+
+[ -d "$OVERLAYS" ] || {
+	echo "error: overlay configfs frontend not available" >&2
+	exit 1
+}
+
+if [ -d "$OVERLAY_DIR" ]; then
+	rmdir "$OVERLAY_DIR"
+fi
+
+cp "$RBF" "$RBF_SLOT"
+
+mkdir "$OVERLAY_DIR"
+cat "$DTBO" > "$OVERLAY_DIR/dtbo"
+
+echo "overlay: $(cat "$OVERLAY_DIR/status")"
+echo "manager: $(cat /sys/class/fpga_manager/fpga0/state)"
+echo "bridge:  $(cat /sys/class/fpga_bridge/br0/state)"
