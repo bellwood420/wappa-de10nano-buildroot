@@ -1,0 +1,32 @@
+#!/bin/sh
+
+case "$1" in
+  start)
+	printf "Synchronizing clock: "
+
+	i=0
+	while [ "$i" -lt 30 ]; do
+		if ip route | grep -q '^default '; then
+			if /usr/sbin/ntpd -n -q -p pool.ntp.org >/dev/null 2>&1; then
+				echo "OK"
+				exit 0
+			fi
+		fi
+
+		i=$((i + 1))
+		sleep 2
+	done
+
+	echo "FAIL"
+	;;
+  stop)
+	;;
+  restart|reload)
+	"$0" start
+	;;
+  *)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+esac
+
+exit 0
