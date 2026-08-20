@@ -1,11 +1,17 @@
 #!/bin/sh
 set -eu
 
+RESET=/sys/class/fpga_manager/fpga0/wappa_reset
 CONFIGFS=/sys/kernel/config
 OVERLAYS="$CONFIGFS/device-tree/overlays"
 OVERLAY_DIR="$OVERLAYS/wappa_fpga"
 DTBO=/lib/firmware/wappa_fpga.dtbo
 RBF_SLOT=/lib/firmware/wappa_fpga.rbf
+
+[ -w "$RESET" ] || {
+	echo "error: Wappa reset control not available: $RESET" >&2
+	exit 1
+}
 
 if [ "$#" -ne 1 ]; then
 	echo "usage: wappa-fpga-load <file.rbf>" >&2
@@ -33,6 +39,9 @@ fi
 	exit 1
 }
 
+# Hold Wappa user logic in reset while reconfiguring the FPGA.
+echo 1 > "$RESET"
+
 if [ -d "$OVERLAY_DIR" ]; then
 	rmdir "$OVERLAY_DIR"
 fi
@@ -42,6 +51,28 @@ cp "$RBF" "$RBF_SLOT"
 mkdir "$OVERLAY_DIR"
 cat "$DTBO" > "$OVERLAY_DIR/dtbo"
 
-echo "overlay: $(cat "$OVERLAY_DIR/status")"
-echo "manager: $(cat /sys/class/fpga_manager/fpga0/state)"
-echo "bridge:  $(cat /sys/class/fpga_bridge/br0/state)"
+OVERLAY_STATUS="$(cat "$OVERLAY_DIR/status")"
+MANAGER_STATE="$(cat /sys/class/fpga_manager/fpga0/state)"
+BRIDGE_STATE="$(cat /sys/class/fpga_bridge/br0/state)"
+
+echo "overlay: $OVERLAY_STATUS"
+echo "manager: $MANAGER_STATE"
+echo "bridge:  $BRIDGE_STATE"
+
+[ "$OVERLAY_STATUS" = "applied" ] || {
+	echo "error: FPGA overlay was not applied" >&2
+	exit 1
+}
+
+[ "$MANAGER_STATE" = "operating" ] || {
+	echo "error: FPGA manager is not operating" >&2
+	exit 1
+}
+
+[ "$BRIDGE_STATE" = "enabled" ] || {
+	echo "error: FPGA bridge is not enabled" >&2
+	exit 1
+}
+
+# Release reset only after FPGA reconfiguration completed successfully.
+echo 0 > "$RESET"
